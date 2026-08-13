@@ -1,28 +1,153 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <title>Shortest Path Finder</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RouteX — Shortest Path Finder</title>
+  <meta name="description" content="Find the shortest driving route between any two locations using real-world OpenStreetMap data.">
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <!-- App CSS -->
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header>
-    <h1>🧭 DSA Project For Shortest Path Finding 📍</h1>
-  </header>
 
-  <div class="controls">
-    <input type="text" id="start-input" placeholder="Enter Start Location 🏁">
-    <input type="text" id="end-input" placeholder="Enter End Location 🎯">
-    <button onclick="searchByName()">🔍 Search</button>
-    <button onclick="resetSelection()">🔄 Reset</button>
-    <button onclick="useMyLocation()">📍 Use My Location</button>
-    <button onclick="findPath()">🧮 Find Shortest Path</button>
+  <!-- Sidebar / Panel -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-header">
+      <div class="logo">
+        <span class="logo-icon">◈</span>
+        <h1>RouteX</h1>
+      </div>
+      <p class="tagline">Shortest Path Finder</p>
+    </div>
+
+    <div class="sidebar-content">
+      <!-- Search Section -->
+      <div class="search-section">
+        <div class="input-group">
+          <div class="input-wrapper">
+            <span class="input-icon start-icon">A</span>
+            <input type="text" id="start-input" placeholder="Start location..." autocomplete="off">
+          </div>
+          <div class="swap-btn" id="swap-btn" title="Swap locations">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/>
+            </svg>
+          </div>
+          <div class="input-wrapper">
+            <span class="input-icon end-icon">B</span>
+            <input type="text" id="end-input" placeholder="Destination..." autocomplete="off">
+          </div>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="action-buttons">
+        <button class="btn btn-primary" onclick="findPath()" id="find-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+          </svg>
+          <span>Find Route</span>
+        </button>
+        <button class="btn btn-secondary" onclick="searchByName()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+          </svg>
+          <span>Search</span>
+        </button>
+      </div>
+
+      <div class="action-buttons-row">
+        <button class="btn btn-outline" onclick="useMyLocation()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4m10-10h-4M6 12H2"/>
+          </svg>
+          <span>My Location</span>
+        </button>
+        <button class="btn btn-outline" onclick="resetSelection()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 4v6h6M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15"/>
+          </svg>
+          <span>Reset</span>
+        </button>
+      </div>
+
+      <!-- Route Info Card -->
+      <div class="route-info" id="route-info">
+        <div class="route-info-header">
+          <span class="route-info-label">Route Details</span>
+          <span class="route-info-badge" id="route-badge">Driving</span>
+        </div>
+        <div class="route-stats">
+          <div class="stat">
+            <span class="stat-value" id="distance-value">—</span>
+            <span class="stat-label">Distance</span>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat">
+            <span class="stat-value" id="duration-value">—</span>
+            <span class="stat-label">Est. Time</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Instructions -->
+      <div class="instructions" id="instructions">
+        <div class="instruction-step">
+          <span class="step-number">1</span>
+          <span>Click two points on the map</span>
+        </div>
+        <div class="instruction-step">
+          <span class="step-number">2</span>
+          <span>Or search by location name</span>
+        </div>
+        <div class="instruction-step">
+          <span class="step-number">3</span>
+          <span>Hit <strong>Find Route</strong> to see the path</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="sidebar-footer">
+      <span>Powered by OpenStreetMap & OSRM</span>
+    </div>
+  </aside>
+
+  <!-- Mobile Toggle Button -->
+  <button class="mobile-toggle" id="mobile-toggle" aria-label="Toggle sidebar">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+    </svg>
+  </button>
+
+  <!-- Map Container -->
+  <div id="map"></div>
+
+  <!-- Loading Overlay -->
+  <div class="loading-overlay" id="loading-overlay">
+    <div class="loading-spinner"></div>
+    <span>Calculating route...</span>
   </div>
 
-  <div id="map"></div>
-  <div id="distance-display"></div>
+  <!-- Toast Notification -->
+  <div class="toast" id="toast">
+    <span class="toast-icon" id="toast-icon">✓</span>
+    <span class="toast-message" id="toast-message"></span>
+  </div>
 
-  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- App JS -->
   <script src="{{ url_for('static', filename='map.js') }}"></script>
 </body>
 </html>
