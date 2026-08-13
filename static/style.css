@@ -494,9 +494,9 @@ body {
   to { opacity: 1; }
 }
 
-/* Map Overrides for dark theme */
+/* Map Overrides */
 .leaflet-container {
-  background: #1e1e1e !important;
+  background: #e5e3df !important; /* Standard map background color */
 }
 
 .leaflet-control-zoom {
