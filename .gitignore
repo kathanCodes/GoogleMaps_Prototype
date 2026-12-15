@@ -31,3 +31,12 @@ Thumbs.db
 
 # Flask
 instance/
+
+# Node tooling
+node_modules/
+playwright-report/
+test-results/
+.ruff_cache/
+.pytest_cache/
+
+!.env.example

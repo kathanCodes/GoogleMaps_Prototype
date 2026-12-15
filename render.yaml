@@ -1,11 +1,14 @@
+# Render Blueprint (free instance type).
+# Free web services sleep after 15 minutes without traffic; the first request then takes ~30–60 s.
 services:
   - type: web
     name: routex-gps-prototype
-    env: python
+    runtime: python
     region: oregon
     plan: free
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "gunicorn app:app --bind 0.0.0.0:$PORT"
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 30
+    healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
-        value: 3.10.0
+        value: 3.14.10 # must be a full version; .python-version is used when this is unset

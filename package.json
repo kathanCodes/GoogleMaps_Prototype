@@ -1,0 +1,16 @@
+{
+  "name": "routex-dev-tools",
+  "private": true,
+  "description": "Browser tests and JavaScript linting for RouteX (the app itself is Flask).",
+  "scripts": {
+    "lint": "eslint static",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  }
+}
