@@ -1,180 +1,140 @@
-/* map.js */
+/* map.js — RouteX map UI: markers, geocoding (Nominatim) and routes (Flask → OSRM). */
 
-// --- Constants & Config ---
-const START_COLOR = '#3b82f6';
-const END_COLOR = '#ef4444';
+// --- Config ---
 const ROUTE_COLOR = '#3b82f6';
 const ROUTE_WEIGHT = 6;
-const MAP_CENTER = [26.2389, 73.0243]; // Jodhpur default
+const MAP_CENTER = [26.2389, 73.0243]; // Jodhpur
+const MOBILE_BREAKPOINT = 768;
+const NOMINATIM = 'https://nominatim.openstreetmap.org';
 
 // --- State ---
-let markers = []; // Should hold exactly 0, 1, or 2 markers
-let polyline = null;
 let mapInstance = null;
-let isMobileSidebarOpen = true; // Open initially
+let markers = []; // [{ latlng, marker }], index 0 = start (A), 1 = destination (B)
+let routeLayer = null;
+let geocodeToken = 0; // bumps on reset so late reverse-geocode replies are ignored
+let isRouting = false;
 
-// --- Initialization ---
+const $ = (id) => document.getElementById(id);
+const isMobile = () => window.innerWidth <= MOBILE_BREAKPOINT;
+
 document.addEventListener('DOMContentLoaded', () => {
   initMap();
   setupEventListeners();
-  checkMobile();
+  if (isMobile()) setSidebarOpen(false); // show the map first on phones
 });
 
 function initMap() {
-  mapInstance = L.map('map', {
-    center: MAP_CENTER,
-    zoom: 10,
-    zoomControl: false, // Will add it custom
-    minZoom: 3,
-    maxZoom: 18
-  });
-
-  // Add zoom control at bottom right (above mobile toggle)
-  L.control.zoom({
-    position: 'bottomright'
-  }).addTo(mapInstance);
-
-  // Standard, bright map tiles (like Google Maps)
+  mapInstance = L.map('map', { center: MAP_CENTER, zoom: 10, zoomControl: false, minZoom: 3, maxZoom: 18 });
+  L.control.zoom({ position: 'bottomright' }).addTo(mapInstance);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19
+    maxZoom: 19,
   }).addTo(mapInstance);
-
-  // Map Click Event
-  mapInstance.on('click', function(e) {
-    handleMapClick(e.latlng);
-  });
+  mapInstance.on('click', (e) => handleMapClick(e.latlng));
 }
 
 function setupEventListeners() {
-  // Swap button
-  document.getElementById('swap-btn').addEventListener('click', swapLocations);
+  $('swap-btn').addEventListener('click', swapLocations);
+  $('find-btn').addEventListener('click', findPath);
+  $('search-btn').addEventListener('click', searchByName);
+  $('locate-btn').addEventListener('click', useMyLocation);
+  $('reset-btn').addEventListener('click', () => resetSelection(true));
+  $('mobile-toggle').addEventListener('click', () => setSidebarOpen(!$('sidebar').classList.contains('open')));
 
-  // Enter key support for inputs
-  const startInput = document.getElementById('start-input');
-  const endInput = document.getElementById('end-input');
-
-  startInput.addEventListener('keypress', (e) => {
-    if (e.key === 'Enter') endInput.focus();
+  // Enter in "start" moves to "destination" (or searches if it's filled); Enter in "destination" searches.
+  $('search-form').addEventListener('submit', (e) => e.preventDefault());
+  $('start-input').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if ($('end-input').value.trim()) searchByName();
+    else $('end-input').focus();
   });
-  endInput.addEventListener('keypress', (e) => {
+  $('end-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') searchByName();
   });
 
-  // Mobile toggle
-  document.getElementById('mobile-toggle').addEventListener('click', toggleSidebar);
-
-  // Close sidebar on map click (mobile)
   mapInstance.on('dragstart', () => {
-    if(window.innerWidth <= 768 && isMobileSidebarOpen) {
-      toggleSidebar();
-    }
+    if (isMobile()) setSidebarOpen(false);
   });
 }
 
-// --- Map Interactions ---
+// --- Markers ---
 
 function handleMapClick(latlng) {
   if (markers.length >= 2) {
-    showToast('Only two points allowed. Resetting...', 'error');
-    resetSelection();
-    // Add the new point immediately after reset
-    addMarker(latlng, 0);
-    return;
+    resetSelection(false);
+    showToast('New route: start point set');
   }
-
   addMarker(latlng, markers.length);
-
-  // Auto-find path if 2 points are selected
-  if (markers.length === 2) {
-    findPath();
-  }
+  if (markers.length === 2) findPath();
 }
 
-function addMarker(latlng, index) {
+/** Add marker A (index 0) or B (index 1). Without a name, the input is filled by reverse geocoding. */
+function addMarker(latlng, index, name) {
   const isStart = index === 0;
-  const color = isStart ? START_COLOR : END_COLOR;
-  const label = isStart ? 'A' : 'B';
-
-  // Create custom icon
   const icon = L.divIcon({
-    className: 'custom-marker',
-    html: `<div style="background-color: ${color}; width: 30px; height: 30px; border-radius: 50%; border: 3px solid white; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; box-shadow: 0 4px 10px rgba(0,0,0,0.5);">${label}</div>`,
+    className: `route-marker ${isStart ? 'route-marker--start' : 'route-marker--end'}`,
+    html: isStart ? 'A' : 'B',
     iconSize: [30, 30],
-    iconAnchor: [15, 15] // Center anchor
+    iconAnchor: [15, 15],
   });
+  const marker = L.marker(latlng, { icon, keyboard: false, title: isStart ? 'Start point' : 'Destination' })
+    .addTo(mapInstance)
+    .bindTooltip(isStart ? 'Start point' : 'Destination', {
+      direction: 'top',
+      offset: [0, -10],
+      className: 'custom-tooltip',
+    });
+  markers[index] = { latlng, marker };
 
-  const marker = L.marker(latlng, { icon }).addTo(mapInstance);
-  marker.bindTooltip(isStart ? 'Start Point' : 'Destination', {
-    direction: 'top',
-    offset: [0, -10],
-    className: 'custom-tooltip'
-  });
-
-  markers.push({ latlng, marker, isStart });
-
-  // Update inputs if they are empty
-  reverseGeocode(latlng, isStart);
+  const input = $(isStart ? 'start-input' : 'end-input');
+  if (name) input.value = name;
+  else reverseGeocode(latlng, input);
 }
 
-// --- Geocoding ---
+// --- Geocoding (Nominatim; max 1 request/second per its usage policy) ---
 
-async function reverseGeocode(latlng, isStart) {
+async function reverseGeocode(latlng, input) {
+  const token = geocodeToken;
   try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latlng.lat}&lon=${latlng.lng}&zoom=14`);
+    const url = `${NOMINATIM}/reverse?format=json&lat=${latlng.lat}&lon=${latlng.lng}&zoom=14`;
+    const res = await fetch(url, { headers: { 'Accept-Language': navigator.language || 'en' } });
+    if (!res.ok) return;
     const data = await res.json();
-    if (data && data.display_name) {
-      // Simplify name (take first 2 parts)
-      const parts = data.display_name.split(',');
-      const simpleName = parts.slice(0, 2).join(',').trim();
-
-      const inputId = isStart ? 'start-input' : 'end-input';
-      document.getElementById(inputId).value = simpleName;
-    }
-  } catch (err) {
-    console.error("Reverse geocoding failed", err);
+    if (token !== geocodeToken || !data?.display_name) return; // selection changed meanwhile
+    input.value = data.display_name.split(',').slice(0, 2).join(',').trim();
+  } catch {
+    // The coordinates still work for routing; the input just stays empty.
   }
+}
+
+async function geocode(query) {
+  const res = await fetch(`${NOMINATIM}/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
+  if (!res.ok) throw new Error('Location search is unavailable right now. Try clicking the map instead.');
+  const data = await res.json();
+  if (!data.length) throw new Error(`Could not find "${query}"`);
+  return L.latLng(parseFloat(data[0].lat), parseFloat(data[0].lon));
 }
 
 async function searchByName() {
-  const startInput = document.getElementById("start-input").value.trim();
-  const endInput = document.getElementById("end-input").value.trim();
-
-  if (!startInput || !endInput) {
-    showToast("Please enter both locations", "error");
+  const startName = $('start-input').value.trim();
+  const endName = $('end-input').value.trim();
+  if (!startName || !endName) {
+    showToast('Please enter both locations', 'error');
     return;
   }
 
-  showLoading(true, "Searching locations...");
-
+  showLoading(true, 'Searching locations...');
   try {
-    // Geocode Start
-    const startRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(startInput)}`);
-    const startData = await startRes.json();
-    if (startData.length === 0) throw new Error(`Could not find: ${startInput}`);
-
-    // Geocode End
-    const endRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(endInput)}`);
-    const endData = await endRes.json();
-    if (endData.length === 0) throw new Error(`Could not find: ${endInput}`);
-
-    // Reset and add new markers
-    resetMapLayers();
-
-    const startLatLng = L.latLng(parseFloat(startData[0].lat), parseFloat(startData[0].lon));
-    const endLatLng = L.latLng(parseFloat(endData[0].lat), parseFloat(endData[0].lon));
-
-    addMarker(startLatLng, 0);
-    addMarker(endLatLng, 1);
-
-    // Fit bounds to show both
-    mapInstance.fitBounds(L.latLngBounds(startLatLng, endLatLng), { padding: [50, 50] });
-
-    // Find path
+    const start = await geocode(startName);
+    const end = await geocode(endName);
+    clearMapLayers();
+    addMarker(start, 0, startName);
+    addMarker(end, 1, endName);
+    mapInstance.fitBounds(L.latLngBounds(start, end), { padding: [50, 50] });
     await findPath();
-
   } catch (error) {
-    showToast(error.message, "error");
+    showToast(error.message, 'error');
+  } finally {
     showLoading(false);
   }
 }
@@ -183,264 +143,155 @@ async function searchByName() {
 
 async function findPath() {
   if (markers.length < 2) {
-    showToast("Please select 2 points on the map", "error");
+    showToast('Please select 2 points on the map', 'error');
     return;
   }
+  if (isRouting) return;
+  isRouting = true;
+  $('find-btn').disabled = true;
+  showLoading(true, 'Calculating route...');
 
-  showLoading(true, "Calculating optimal route...");
-  
-  if (window.innerWidth <= 768 && isMobileSidebarOpen) {
-    toggleSidebar(); // Hide sidebar on mobile while calculating
-  }
-
-  const start = [markers[0].latlng.lng, markers[0].latlng.lat];
-  const end = [markers[1].latlng.lng, markers[1].latlng.lat];
-
+  const [a, b] = markers;
   try {
     const response = await fetch('/route', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ start, end })
+      body: JSON.stringify({ start: [a.latlng.lng, a.latlng.lat], end: [b.latlng.lng, b.latlng.lat] }),
     });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.coordinates) throw new Error(data.error || 'Failed to calculate route');
 
-    const data = await response.json();
-
-    if (data.coordinates) {
-      if (polyline) mapInstance.removeLayer(polyline);
-
-      // Draw polyline with animation effect (using dashArray)
-      polyline = L.geoJSON({
-        type: 'LineString',
-        coordinates: data.coordinates
-      }, {
-        style: {
-          color: ROUTE_COLOR,
-          weight: ROUTE_WEIGHT,
-          opacity: 0.8,
-          lineCap: 'round',
-          lineJoin: 'round'
-        }
-      }).addTo(mapInstance);
-
-      // Add a glow effect underneath
-      const glowPolyline = L.geoJSON({
-        type: 'LineString',
-        coordinates: data.coordinates
-      }, {
-        style: {
-          color: ROUTE_COLOR,
-          weight: ROUTE_WEIGHT + 6,
-          opacity: 0.3,
-          lineCap: 'round',
-          lineJoin: 'round'
-        }
-      }).addTo(mapInstance);
-
-      // Group them to manage easily
-      polyline = L.featureGroup([glowPolyline, polyline]).addTo(mapInstance);
-
-      // Fit map to route
-      mapInstance.fitBounds(polyline.getBounds(), {
-        paddingTopLeft: [window.innerWidth > 768 ? 400 : 20, 20], // Offset for sidebar on desktop
-        paddingBottomRight: [20, 20]
-      });
-
-      // Calculate distance
-      const distanceKm = computeRouteDistance(data.coordinates);
-      
-      // Calculate estimated time (assuming avg 50 km/h)
-      const durationHours = distanceKm / 50;
-      const durationFormatted = formatDuration(durationHours);
-
-      // Update UI
-      document.getElementById('distance-value').innerText = `${distanceKm.toFixed(1)} km`;
-      document.getElementById('duration-value').innerText = durationFormatted;
-      
-      document.getElementById('instructions').style.display = 'none';
-      document.getElementById('route-info').classList.add('active');
-      
-      if(window.innerWidth <= 768) {
-          setTimeout(toggleSidebar, 1000); // Re-open sidebar to show results
-      }
-
-      showToast("Route found successfully!");
-    } else {
-      throw new Error("No route found between these points.");
-    }
+    drawRoute(data.coordinates);
+    $('distance-value').textContent = formatDistance(data.distance_m);
+    $('duration-value').textContent = formatDuration(data.duration_s);
+    $('instructions').hidden = true;
+    $('route-info').classList.add('active');
+    if (isMobile()) setSidebarOpen(true);
+    showToast('Route found');
   } catch (error) {
-    showToast(error.message || "Failed to calculate route", "error");
+    showToast(error.message || 'Failed to calculate route', 'error');
   } finally {
+    isRouting = false;
+    $('find-btn').disabled = false;
     showLoading(false);
   }
 }
 
-// --- Utilities ---
+function drawRoute(coordinates) {
+  if (routeLayer) mapInstance.removeLayer(routeLayer);
+  const line = { type: 'LineString', coordinates };
+  const style = (weight, opacity) => ({ color: ROUTE_COLOR, weight, opacity, lineCap: 'round', lineJoin: 'round' });
+  // Glow first so the solid line is drawn on top of it.
+  routeLayer = L.featureGroup([
+    L.geoJSON(line, { style: style(ROUTE_WEIGHT + 6, 0.3) }),
+    L.geoJSON(line, { style: style(ROUTE_WEIGHT, 0.85) }),
+  ]).addTo(mapInstance);
 
-function resetSelection() {
-  resetMapLayers();
-  document.getElementById("start-input").value = "";
-  document.getElementById("end-input").value = "";
-  
-  document.getElementById('route-info').classList.remove('active');
-  document.getElementById('instructions').style.display = 'flex';
-  
-  showToast("Selection reset");
+  const sidebarWidth = isMobile() ? 0 : $('sidebar').offsetWidth + 40;
+  mapInstance.fitBounds(routeLayer.getBounds(), { paddingTopLeft: [sidebarWidth, 20], paddingBottomRight: [20, 20] });
 }
 
-function resetMapLayers() {
-  markers.forEach(m => mapInstance.removeLayer(m.marker));
-  markers = [];
+// --- Actions ---
 
-  if (polyline) {
-    mapInstance.removeLayer(polyline);
-    polyline = null;
+function resetSelection(announce) {
+  clearMapLayers();
+  $('start-input').value = '';
+  $('end-input').value = '';
+  $('route-info').classList.remove('active');
+  $('instructions').hidden = false;
+  if (announce) showToast('Selection reset');
+}
+
+function clearMapLayers() {
+  geocodeToken += 1;
+  markers.forEach((m) => mapInstance.removeLayer(m.marker));
+  markers = [];
+  if (routeLayer) {
+    mapInstance.removeLayer(routeLayer);
+    routeLayer = null;
   }
 }
 
 function swapLocations() {
-  const startInput = document.getElementById('start-input');
-  const endInput = document.getElementById('end-input');
-  
-  const temp = startInput.value;
-  startInput.value = endInput.value;
-  endInput.value = temp;
+  const startName = $('start-input').value;
+  const endName = $('end-input').value;
+  const points = markers.map((m) => m.latlng).reverse();
 
-  if (markers.length === 2) {
-    const tempMarker = markers[0].latlng;
-    markers[0].latlng = markers[1].latlng;
-    markers[1].latlng = tempMarker;
-    
-    // Redraw markers
-    const m0 = markers[0];
-    const m1 = markers[1];
-    
-    resetMapLayers();
-    addMarker(m0.latlng, 0);
-    addMarker(m1.latlng, 1);
-    
+  clearMapLayers();
+  if (points.length === 2) {
+    addMarker(points[0], 0, endName);
+    addMarker(points[1], 1, startName);
     findPath();
+  } else {
+    $('start-input').value = endName;
+    $('end-input').value = startName;
+    if (points.length === 1) addMarker(points[0], 0, endName || undefined);
   }
 }
 
 function useMyLocation() {
   if (!navigator.geolocation) {
-    showToast("Geolocation is not supported by your browser", "error");
+    showToast('Geolocation is not supported by your browser', 'error');
     return;
   }
-
-  showLoading(true, "Finding your location...");
-
-  navigator.geolocation.getCurrentPosition(position => {
-    const { latitude, longitude } = position.coords;
-    const latlng = L.latLng(latitude, longitude);
-
-    if (markers.length >= 2) {
-       resetSelection();
-    }
-    
-    addMarker(latlng, markers.length);
-    mapInstance.setView(latlng, 14);
-    
-    if(markers.length === 2) {
-        findPath();
-    }
-
-    showLoading(false);
-    showToast("Location acquired");
-  }, (err) => {
-    showLoading(false);
-    showToast("Unable to retrieve your location", "error");
-  }, {
-    enableHighAccuracy: true,
-    timeout: 5000
-  });
+  showLoading(true, 'Finding your location...');
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      showLoading(false);
+      const latlng = L.latLng(position.coords.latitude, position.coords.longitude);
+      if (markers.length >= 2) resetSelection(false);
+      addMarker(latlng, markers.length);
+      mapInstance.setView(latlng, 14);
+      showToast('Location acquired');
+      if (markers.length === 2) findPath();
+    },
+    () => {
+      showLoading(false);
+      showToast('Unable to retrieve your location', 'error');
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+  );
 }
 
-function haversine(lat1, lon1, lat2, lon2) {
-  const R = 6371; // Earth radius in km
-  const φ1 = lat1 * Math.PI / 180;
-  const φ2 = lat2 * Math.PI / 180;
-  const Δφ = (lat2 - lat1) * Math.PI / 180;
-  const Δλ = (lon2 - lon1) * Math.PI / 180;
+// --- Formatting ---
 
-  const a = Math.sin(Δφ / 2) ** 2 +
-            Math.cos(φ1) * Math.cos(φ2) *
-            Math.sin(Δλ / 2) ** 2;
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+function formatDistance(meters) {
+  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
-function computeRouteDistance(coords) {
-  let total = 0;
-  for (let i = 1; i < coords.length; i++) {
-    const [lon1, lat1] = coords[i - 1];
-    const [lon2, lat2] = coords[i];
-    total += haversine(lat1, lon1, lat2, lon2);
-  }
-  return total;
+function formatDuration(seconds) {
+  const totalMinutes = Math.max(1, Math.round(seconds / 60));
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-function formatDuration(hours) {
-    if (hours < 1) {
-        const mins = Math.round(hours * 60);
-        return `${mins} min`;
-    }
-    const h = Math.floor(hours);
-    const m = Math.round((hours - h) * 60);
-    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+// --- UI helpers ---
+
+function setSidebarOpen(open) {
+  $('sidebar').classList.toggle('open', open);
+  const toggle = $('mobile-toggle');
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-label', open ? 'Hide route planner' : 'Show route planner');
 }
 
-// --- UI Helpers ---
-
-function toggleSidebar() {
-  const sidebar = document.getElementById('sidebar');
-  isMobileSidebarOpen = !isMobileSidebarOpen;
-  
-  if (isMobileSidebarOpen) {
-    sidebar.classList.add('open');
-  } else {
-    sidebar.classList.remove('open');
-  }
-}
-
-function checkMobile() {
-  if (window.innerWidth <= 768) {
-    const sidebar = document.getElementById('sidebar');
-    // Start closed on mobile to show the map first
-    isMobileSidebarOpen = false;
-    sidebar.classList.remove('open');
-  }
-}
-
-function showLoading(show, text = "Loading...") {
-  const overlay = document.getElementById('loading-overlay');
-  if (show) {
-    overlay.querySelector('span').innerText = text;
-    overlay.classList.add('active');
-  } else {
-    overlay.classList.remove('active');
-  }
+function showLoading(show, text = 'Loading...') {
+  const overlay = $('loading-overlay');
+  if (show) overlay.querySelector('span').textContent = text;
+  overlay.classList.toggle('active', show);
 }
 
 let toastTimeout;
 function showToast(message, type = 'success') {
-  const toast = document.getElementById('toast');
-  const msgEl = document.getElementById('toast-message');
-  
-  msgEl.innerText = message;
-  
-  if (type === 'error') {
-    toast.classList.add('error');
-    document.getElementById('toast-icon').innerText = '!';
-  } else {
-    toast.classList.remove('error');
-    document.getElementById('toast-icon').innerText = '✓';
-  }
-  
+  const toast = $('toast');
+  $('toast-message').textContent = message;
+  toast.classList.toggle('error', type === 'error');
+  $('toast-icon').textContent = type === 'error' ? '!' : '✓';
   toast.classList.add('show');
-  
   clearTimeout(toastTimeout);
-  toastTimeout = setTimeout(() => {
-    toast.classList.remove('show');
-  }, 3000);
+  toastTimeout = setTimeout(() => toast.classList.remove('show'), 3500);
 }
+
+// Exported for unit tests (no effect in the browser).
+if (typeof module !== 'undefined') module.exports = { formatDistance, formatDuration };

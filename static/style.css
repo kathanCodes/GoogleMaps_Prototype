@@ -569,3 +569,65 @@ body {
     display: none; /* Hide zoom controls on mobile, pinch to zoom is enough */
   }
 }
+
+/* ── Accessibility and component additions ── */
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.instructions[hidden] {
+  display: none;
+}
+
+button.swap-btn {
+  padding: 0;
+  font: inherit;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+:is(.btn, .swap-btn, .mobile-toggle, .leaflet-control-zoom a):focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+/* Route markers (styled here rather than inline, so the CSP needs no 'unsafe-inline') */
+.route-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.route-marker--start {
+  background-color: #2563eb;
+}
+
+.route-marker--end {
+  background-color: #dc2626;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
