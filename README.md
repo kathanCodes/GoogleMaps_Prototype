@@ -1,180 +1,141 @@
-<p align="center">
-  <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white" />
-  <img src="https://img.shields.io/badge/Flask-3.x-000000?style=for-the-badge&logo=flask&logoColor=white" />
-  <img src="https://img.shields.io/badge/Leaflet.js-199900?style=for-the-badge&logo=leaflet&logoColor=white" />
-  <img src="https://img.shields.io/badge/OpenStreetMap-7EBC6F?style=for-the-badge&logo=openstreetmap&logoColor=white" />
-  <img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" />
-</p>
+# RouteX · Shortest Path Finder
 
-<h1 align="center">🧭 Shortest Path Finder</h1>
+[![CI](https://github.com/kathanCodes/GoogleMaps_Prototype/actions/workflows/ci.yml/badge.svg)](https://github.com/kathanCodes/GoogleMaps_Prototype/actions/workflows/ci.yml)
+[![Live on Render](https://img.shields.io/badge/live-render-46e3b7?logo=render&logoColor=white)](https://routex-gps-prototype.onrender.com)
+![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.14-3776ab?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-3.1-000000?logo=flask)
+![Leaflet](https://img.shields.io/badge/Leaflet-1.9-199900?logo=leaflet&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<p align="center">
-  <strong>An interactive web application that finds the shortest driving route between two locations using real-world map data.</strong>
-</p>
+An interactive map that finds the driving route between two places, using real OpenStreetMap road data. Click two points or type two place names, and RouteX draws the route and shows its distance and estimated travel time.
 
-<p align="center">
-  Built with Flask, Leaflet.js, and the OSRM routing engine on top of OpenStreetMap data.
-</p>
+**Live:** https://routex-gps-prototype.onrender.com (free instance: the first visit after 15 idle minutes takes up to a minute)
 
----
+## Features
 
-## ✨ Features
+- **Pick points on the map:** the first click sets the start (A), the second sets the destination (B), and the route is calculated automatically. A third click starts a new route.
+- **Search by name:** type cities, landmarks or addresses. They're geocoded with Nominatim, and the names you typed are kept.
+- **Use my location:** set a point from the device's GPS.
+- **Fastest driving route** from OSRM, the Open Source Routing Machine, with OSRM's own **distance and travel-time** estimates.
+- **Swap** start and destination, and **reset** at any time.
+- **Clear errors:** unknown places, points in the sea or far from roads, and a busy routing service each get a specific message.
+- **Responsive and accessible:** a collapsible planner on phones; labelled inputs, keyboard-operable controls, and announced results (WCAG 2 A/AA checked with axe).
+- **Secure by default:** strict Content Security Policy, Leaflet loaded with Subresource Integrity, and validated input on the server.
 
-| Feature | Description |
-|---------|-------------|
-| 🗺️ **Interactive Map** | Click anywhere on the map to set start & end points |
-| 🔍 **Search by Name** | Type location names (cities, landmarks, addresses) to geocode them |
-| 📍 **GPS Location** | Use your device's GPS to set your current location as a waypoint |
-| 🛣️ **Shortest Path** | Computes the optimal driving route via OSRM |
-| 📏 **Distance Calculation** | Displays total route distance using the Haversine formula |
-| 🌙 **Dark Theme** | Sleek dark UI out of the box |
+## Tech stack
 
----
+| Layer     | Choice                                                         |
+| --------- | -------------------------------------------------------------- |
+| Backend   | Python · Flask 3 · Gunicorn                                    |
+| Map UI    | Leaflet 1.9 · vanilla JavaScript · CSS                         |
+| Data      | OpenStreetMap tiles · Nominatim (geocoding) · OSRM (routing)   |
+| Testing   | pytest (27 tests) · Playwright + axe-core (20 tests)           |
+| Quality   | Ruff · ESLint · GitHub Actions CI                              |
+| Hosting   | Render free web service                                        |
 
-## 🏗️ Architecture
+## Architecture
 
-```
-┌─────────────────────────────────────────────────────┐
-│                     Browser                         │
-│  ┌───────────┐  ┌──────────┐  ┌──────────────────┐ │
-│  │ Leaflet   │  │ Nominatim│  │ User Interface   │ │
-│  │ Map Tiles │  │ Geocoding│  │ (HTML/CSS/JS)    │ │
-│  └─────┬─────┘  └────┬─────┘  └────────┬─────────┘ │
-│        │              │                 │           │
-└────────┼──────────────┼─────────────────┼───────────┘
-         │              │                 │
-         ▼              ▼                 ▼
-  ┌──────────┐  ┌──────────────┐  ┌──────────────┐
-  │   OSM    │  │  Nominatim   │  │  Flask API   │
-  │  Tiles   │  │   Server     │  │  /route      │
-  └──────────┘  └──────────────┘  └──────┬───────┘
-                                         │
-                                         ▼
-                                  ┌──────────────┐
-                                  │  OSRM Public │
-                                  │  Router API  │
-                                  └──────────────┘
-```
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI[Leaflet map + sidebar<br/>map.js]
+    end
+    subgraph Render["Render (free)"]
+        F[Flask app<br/>/ · /route · /healthz]
+    end
+    T[(OSM tile servers)]
+    N[Nominatim<br/>geocoding]
+    O[OSRM<br/>routing]
 
----
-
-## 📁 Project Structure
-
-```
-GoogleMaps_prototype/
-├── app.py                 # Flask backend — serves UI & proxies routing API
-├── requirements.txt       # Python dependencies
-├── templates/
-│   └── index.html         # Main HTML page
-├── static/
-│   ├── map.js             # Leaflet map logic, geocoding & route rendering
-│   └── style.css          # Dark-themed responsive styles
-├── .gitignore
-├── LICENSE
-└── README.md
+    UI -- "map tiles" --> T
+    UI -- "place name ⇄ coordinates" --> N
+    UI -- "POST /route {start, end}" --> F
+    F -- "validated, cached, 10 s timeout" --> O
+    O -- "geometry, distance, duration" --> F
+    F -- JSON --> UI
 ```
 
----
+Routing goes through the Flask server rather than straight from the browser. This gives one place to validate input, apply a timeout and cache, identify the app to OSRM, and turn upstream failures into clear errors.
 
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Python 3.10+
-- pip
-
-### Installation
+## Quick start
 
 ```bash
-# Clone the repository
-git clone https://github.com/kathanCodes/GoogleMaps_prototype.git
-cd GoogleMaps_prototype
-
-# Create a virtual environment
-python3 -m venv myenv
-source myenv/bin/activate        # Linux/macOS
-# myenv\Scripts\activate         # Windows
-
-# Install dependencies
+git clone https://github.com/kathanCodes/GoogleMaps_Prototype.git
+cd GoogleMaps_Prototype
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
-# Run the app
-python3 app.py
+python app.py                    # http://127.0.0.1:5000
 ```
 
-Open **http://127.0.0.1:5000** in your browser.
+Full instructions, Docker, tests and troubleshooting: **[SETUP.md](SETUP.md)**.
 
----
+## API
 
-## 🎮 Usage
+| Method | Path       | Body / response |
+| ------ | ---------- | --------------- |
+| GET    | `/`        | The map UI |
+| POST   | `/route`   | `{"start": [lng, lat], "end": [lng, lat]}` → `{"coordinates": [[lng, lat], …], "distance_m": 327712.0, "duration_s": 14880.0}` |
+| GET    | `/healthz` | `{"status": "ok"}` |
 
-1. **Click two points** on the map — or type location names in the search bar
-2. Click **🧮 Find Shortest Path** to compute the route
-3. The route appears on the map with the total distance displayed
-4. Use **📍 Use My Location** to set your GPS position as a waypoint
-5. Click **🔄 Reset** to start over
+Errors return `{"error": "…"}`:
+- 400: invalid input.
+- 404: no route, or a point is more than 10 km from a road.
+- 502/503/504: the routing service failed, is busy, or timed out.
 
----
+## Project structure
 
-## 🛠️ Tech Stack
+```
+GoogleMaps_Prototype/
+├── app.py               # Flask app: UI, /route proxy to OSRM, validation, headers
+├── templates/index.html # page markup
+├── static/
+│   ├── map.js           # map, markers, geocoding, routing, UI state
+│   ├── style.css        # glassmorphism sidebar, responsive layout
+│   └── favicon.svg
+├── tests/
+│   ├── test_app.py      # pytest: validation, OSRM failures, caching, headers
+│   └── e2e/             # Playwright + axe (mocked tiles, Nominatim, /route)
+├── docs/REPORT.md       # project report
+├── render.yaml          # Render blueprint (free plan)
+├── Dockerfile
+└── SETUP.md             # how to run
+```
 
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| **Backend** | [Flask](https://flask.palletsprojects.com/) | Lightweight Python web server |
-| **Frontend** | [Leaflet.js](https://leafletjs.com/) | Interactive map rendering |
-| **Map Tiles** | [OpenStreetMap](https://www.openstreetmap.org/) | Free, open-source map data |
-| **Routing** | [OSRM](http://project-osrm.org/) | Open Source Routing Machine |
-| **Geocoding** | [Nominatim](https://nominatim.org/) | Address → coordinates lookup |
-
----
-
-## 📦 API Endpoints
-
-| Method | Endpoint | Body | Response |
-|--------|----------|------|----------|
-| `GET` | `/` | — | Serves the map UI |
-| `POST` | `/route` | `{ "start": [lng, lat], "end": [lng, lat] }` | GeoJSON route geometry |
-
----
-
-## 🌐 Deployment
-
-### Deploy to Render (Free)
-
-1. Push this repo to GitHub
-2. Go to [render.com](https://render.com) → **New Web Service**
-3. Connect your repo and set:
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `gunicorn app:app --bind 0.0.0.0:$PORT`
-4. Deploy 🚀
-
-### Deploy to Docker
+## Testing
 
 ```bash
-docker build -t shortest-path-finder .
-docker run -p 5000:5000 shortest-path-finder
+pytest && ruff check . && ruff format --check .       # backend
+npm ci && npm run lint && npm run test:e2e             # browser (needs Python deps installed)
 ```
 
----
+CI runs both, on Python 3.12 and 3.14, and also builds and health-checks the Docker image.
 
-## 🤝 Contributing
+## Deployment
 
-Contributions are welcome! Feel free to open issues or submit pull requests.
+The app is deployed as a **Render free web service** (`routex-gps-prototype`) using [`render.yaml`](render.yaml). The service:
+- builds with `pip install -r requirements.txt`;
+- starts with Gunicorn;
+- has a health check at `/healthz`;
+- needs no environment variables other than the Python version.
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+A Dockerfile is also provided. See [SETUP.md](SETUP.md#deployment).
 
----
+## Roadmap
 
-## 📄 License
+- Turn-by-turn directions (OSRM `steps=true`) and alternative routes.
+- Walking and cycling profiles via a self-hosted OSRM (the public demo server only serves driving).
+- Search suggestions as you type, kept within Nominatim's usage limits by a server-side cache.
+- Shareable route links (start/end in the URL).
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+## Documentation
 
----
+- [SETUP.md](SETUP.md): install, run, test, deploy, troubleshoot.
+- [docs/REPORT.md](docs/REPORT.md): project report (design, audit, fixes, testing, limitations).
 
-<p align="center">
-  Made with ❤️ by <a href="https://github.com/kathanCodes">kathanCodes</a>
-</p>
+## License
+
+[MIT](LICENSE). Map data © OpenStreetMap contributors (ODbL). Routing by OSRM; geocoding by Nominatim.
+
+## Author
+
+**Kathan Zula** · [GitHub @kathanCodes](https://github.com/kathanCodes)
